@@ -16,6 +16,63 @@ typedef struct {
     Status value;
 } Item;
 
+typedef struct {
+    Item items[SIZE];
+    int count;
+} Deque;
+
+typedef enum { FRONT, BACK } End;
+
+static int push(Deque *deque, End end, Item item) {
+    if (deque->count == SIZE) return 0;
+
+    int position = end == FRONT ? 0 : deque->count;
+    for (int i = deque->count; i > position; --i) {
+        deque->items[i] = deque->items[i - 1];
+    }
+    deque->items[position] = item;
+    ++deque->count;
+    return 1;
+}
+
+static int pop(Deque *deque, End end, Item *item) {
+    if (deque->count == 0) return 0;
+
+    int position = end == FRONT ? 0 : deque->count - 1;
+    if (item != NULL) *item = deque->items[position];
+    for (int i = position; i < deque->count - 1; ++i) {
+        deque->items[i] = deque->items[i + 1];
+    }
+    --deque->count;
+    return 1;
+}
+
+static void replace_items(Deque *deque, const Item items[], int count) {
+    while (deque->count > 0) {
+        pop(deque, BACK, NULL);
+    }
+    for (int i = 0; i < count; ++i) {
+        push(deque, BACK, items[i]);
+    }
+}
+
+static void insert_sorted(Deque *deque, Item item) {
+    Deque tail = {0};
+    Item moved;
+
+    // Временно снимаем с конца записи с ключами больше нового.
+    while (deque->count > 0 &&
+           strcmp(deque->items[deque->count - 1].key, item.key) > 0) {
+        pop(deque, BACK, &moved);
+        push(&tail, BACK, moved);
+    }
+
+    push(deque, BACK, item);
+    while (pop(&tail, BACK, &moved)) {
+        push(deque, BACK, moved);
+    }
+}
+
 const char *status_name(Status value) {
     if (value == NEW) return "Новая";
     if (value == IN_PROGRESS) return "В работе";
@@ -91,8 +148,7 @@ int main(void) {
     SetConsoleOutputCP(CP_UTF8);
 #endif
 
-    Item items[SIZE];
-    int count = 0; // элементы лежат подряд, начиная с нулевой ячейки
+    Deque deque = {0};
 
     while (1) {
         printf("\n1. Создать пустой дек\n"
@@ -113,21 +169,25 @@ int main(void) {
         int command = read_choice(12);
         if (command == 0 || command == -2) break;
 
+        // Сначала выполняем команду на копии дека.
+        Deque working = deque;
+        int changed = 0;
+
         switch (command) {
             case 1:
-                // после сброса счётчика все ячейки считаются свободными
-                count = 0;
+                replace_items(&working, NULL, 0);
+                changed = 1;
                 puts("Создан пустой дек.");
                 break;
 
             case 2:
             case 3:
             case 11: {
-                if (count == SIZE) {
+                if (working.count == SIZE) {
                     puts("Дек заполнен.");
                     break;
                 }
-                if (command == 11 && !is_sorted(items, count)) {
+                if (command == 11 && !is_sorted(working.items, working.count)) {
                     puts("Сначала отсортируйте дек (пункт 10).");
                     break;
                 }
@@ -154,59 +214,43 @@ int main(void) {
                 }
                 item.value = (Status)value;
 
-                int position = 0;
-                if (command == 3) position = count;
                 if (command == 11) {
-                    // пропускаем ключи меньше нового и такие же, как он
-                    while (position < count && strcmp(items[position].key, item.key) <= 0) {
-                        ++position;
-                    }
+                    insert_sorted(&working, item);
+                } else {
+                    push(&working, command == 2 ? FRONT : BACK, item);
                 }
-
-                // идём с конца, чтобы не затереть элемент до копирования
-                for (int i = count; i > position; --i) {
-                    items[i] = items[i - 1];
-                }
-                items[position] = item;
-                ++count;
+                changed = 1;
                 puts("Элемент добавлен.");
                 break;
             }
 
             case 4:
             case 5: {
-                if (count == 0) {
+                Item item;
+                if (!pop(&working, command == 4 ? FRONT : BACK, &item)) {
                     puts("Дек пуст.");
                     break;
                 }
-
-                int position = 0;
-                if (command == 5) position = count - 1;
                 printf("Удалён элемент ");
-                print_item(&items[position]);
-
-                // сдвигаем влево всё, что стояло после удалённого элемента
-                for (int i = position; i < count - 1; ++i) {
-                    items[i] = items[i + 1];
-                }
-                --count;
+                print_item(&item);
+                changed = 1;
                 break;
             }
 
             case 6:
-                if (count == 0) puts("Дек пуст.");
+                if (working.count == 0) puts("Дек пуст.");
                 else puts("В деке есть элементы.");
                 break;
 
             case 7:
-                printf("Количество элементов — %d\n", count);
+                printf("Количество элементов — %d\n", working.count);
                 break;
 
             case 8:
                 // показываем все ячейки массива, даже свободные
                 for (int i = 0; i < SIZE; ++i) {
                     printf("[%d] ", i);
-                    if (i < count) print_item(&items[i]);
+                    if (i < working.count) print_item(&working.items[i]);
                     else puts("свободно");
                 }
                 break;
@@ -214,12 +258,19 @@ int main(void) {
             case 9:
             case 10:
                 if (command == 10) {
-                    sort_items(items, count);
+                    Item ordered[SIZE];
+                    int count = working.count;
+                    for (int i = 0; i < count; ++i) {
+                        ordered[i] = working.items[i];
+                    }
+                    sort_items(ordered, count);
+                    replace_items(&working, ordered, count);
+                    changed = 1;
                     puts("Элементы упорядочены по ключу.");
                 }
-                if (count == 0) puts("Дек пуст.");
-                for (int i = 0; i < count; ++i) {
-                    print_item(&items[i]);
+                if (working.count == 0) puts("Дек пуст.");
+                for (int i = 0; i < working.count; ++i) {
+                    print_item(&working.items[i]);
                 }
                 break;
 
@@ -235,16 +286,20 @@ int main(void) {
 
                 // ищем с начала дека до первого совпадения
                 int i = 0;
-                while (i < count && strcmp(items[i].key, key) != 0) {
+                while (i < working.count && strcmp(working.items[i].key, key) != 0) {
                     ++i;
                 }
-                if (i == count) puts("Ключ не найден.");
-                else printf("Найдено значение — %s\n", status_name(items[i].value));
+                if (i == working.count) puts("Ключ не найден.");
+                else printf("Найдено значение — %s\n", status_name(working.items[i].value));
                 break;
             }
 
             default:
                 puts("В меню нет такого пункта.");
+        }
+
+        if (changed) {
+            replace_items(&deque, working.items, working.count);
         }
     }
 
