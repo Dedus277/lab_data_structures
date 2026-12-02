@@ -9,11 +9,11 @@
 #define SIZE 10      // сколько элементов помещается в дек
 #define KEY_SIZE 128 // размер ключа вместе с нулевым символом
 
-typedef enum { NEW = 1, IN_PROGRESS = 2, DONE = 3 } Status;
+static const char *status_names[] = {"", "Новая", "В работе", "Готова"};
 
 typedef struct {
     char key[KEY_SIZE];
-    Status value;
+    int status;
 } Item;
 
 typedef struct {
@@ -23,8 +23,8 @@ typedef struct {
 
 typedef enum { FRONT, BACK } End;
 
-static int push(Deque *deque, End end, Item item) {
-    if (deque->count == SIZE) return 0;
+static void push(Deque *deque, End end, Item item) {
+    if (deque->count == SIZE) return;
 
     int position = end == FRONT ? 0 : deque->count;
     for (int i = deque->count; i > position; --i) {
@@ -32,7 +32,6 @@ static int push(Deque *deque, End end, Item item) {
     }
     deque->items[position] = item;
     ++deque->count;
-    return 1;
 }
 
 static int pop(Deque *deque, End end, Item *item) {
@@ -47,40 +46,25 @@ static int pop(Deque *deque, End end, Item *item) {
     return 1;
 }
 
-static void replace_items(Deque *deque, const Item items[], int count) {
+static void clear_deque(Deque *deque) {
     while (deque->count > 0) {
         pop(deque, BACK, NULL);
     }
-    for (int i = 0; i < count; ++i) {
-        push(deque, BACK, items[i]);
-    }
 }
 
-static void insert_sorted(Deque *deque, Item item) {
-    Deque tail = {0};
-    Item moved;
-
-    // Временно снимаем с конца записи с ключами больше нового.
-    while (deque->count > 0 &&
-           strcmp(deque->items[deque->count - 1].key, item.key) > 0) {
-        pop(deque, BACK, &moved);
-        push(&tail, BACK, moved);
-    }
-
-    push(deque, BACK, item);
-    while (pop(&tail, BACK, &moved)) {
-        push(deque, BACK, moved);
-    }
+static void print_item(const Item *item) {
+    printf("\"%s\" — %s\n", item->key, status_names[item->status]);
 }
 
-const char *status_name(Status value) {
-    if (value == NEW) return "Новая";
-    if (value == IN_PROGRESS) return "В работе";
-    return "Готова";
-}
+static void print_deque(const Deque *deque, int show_array) {
+    if (!show_array && deque->count == 0) puts("Дек пуст.");
 
-void print_item(const Item *item) {
-    printf("\"%s\" — %s\n", item->key, status_name(item->value));
+    int length = show_array ? SIZE : deque->count;
+    for (int i = 0; i < length; ++i) {
+        if (show_array) printf("[%d] ", i);
+        if (i < deque->count) print_item(&deque->items[i]);
+        else puts("свободно");
+    }
 }
 
 // 1 - строка прочитана, 0 - конец ввода, -1 - строка слишком длинная.
@@ -88,9 +72,9 @@ int read_line(char text[], int size) {
     fflush(stdout);
     if (fgets(text, size, stdin) == NULL) return 0;
 
-    size_t end = strcspn(text, "\n");
-    if (text[end] == '\n') {
-        text[end] = '\0';
+    char *newline = strchr(text, '\n');
+    if (newline != NULL) {
+        *newline = '\0';
         return 1;
     }
 
@@ -103,32 +87,44 @@ int read_line(char text[], int size) {
     return -1;
 }
 
+static int read_key(char key[], const char *prompt) {
+    printf("%s", prompt);
+    int result = read_line(key, KEY_SIZE);
+    if (result == -1) {
+        printf("Ключ должен быть не длиннее %d байт.\n", KEY_SIZE - 1);
+    }
+    return result;
+}
+
 // -2 означает конец ввода, -1 означает неверный ответ
 int read_choice(int max) {
     char text[16];
     int result = read_line(text, sizeof text);
-    if (result == 0)
-        return -2;
-    if (result == -1) 
-        return -1;
+    if (result == 0) return -2;
+    if (result == -1) return -1;
 
     char *end;
-    long number = strtol(text, &end, 10); // читаем число из text в системе 10, через &end узнаём, где оно закончилось
+    long number = strtol(text, &end, 10);
     if (end == text || *end != '\0' || number < 0 || number > max) {
         return -1;
     }
     return (int)number;
 }
 
-// достаточно одной пары соседей в обратном порядке, чтобы нарушить сортировку
-int is_sorted(const Item items[], int count) {
-    for (int i = 1; i < count; ++i) {
-        if (strcmp(items[i - 1].key, items[i].key) > 0) return 0;
+static int is_sorted(const Deque *deque) {
+    for (int i = 1; i < deque->count; ++i) {
+        if (strcmp(deque->items[i - 1].key, deque->items[i].key) > 0) return 0;
     }
     return 1;
 }
 
-void sort_items(Item items[], int count) {
+static void sort_deque(Deque *deque) {
+    Item items[SIZE];
+    int count = deque->count;
+    for (int i = count - 1; i >= 0; --i) {
+        pop(deque, BACK, &items[i]);
+    }
+
     // после каждого прохода самый большой из оставшихся ключей встаёт в конец
     for (int end = count - 1; end > 0; --end) {
         for (int i = 0; i < end; ++i) {
@@ -138,6 +134,10 @@ void sort_items(Item items[], int count) {
                 items[i + 1] = temp;
             }
         }
+    }
+
+    for (int i = 0; i < count; ++i) {
+        push(deque, BACK, items[i]);
     }
 }
 
@@ -170,56 +170,47 @@ int main(void) {
         if (command == 0 || command == -2) break;
 
         // Сначала выполняем команду на копии дека.
-        Deque working = deque;
-        int changed = 0;
+        Deque copy = deque;
 
         switch (command) {
             case 1:
-                replace_items(&working, NULL, 0);
-                changed = 1;
+                clear_deque(&copy);
                 puts("Создан пустой дек.");
                 break;
 
             case 2:
             case 3:
             case 11: {
-                if (working.count == SIZE) {
+                if (copy.count == SIZE) {
                     puts("Дек заполнен.");
-                    break;
+                    continue;
                 }
-                if (command == 11 && !is_sorted(working.items, working.count)) {
+                if (command == 11 && !is_sorted(&copy)) {
                     puts("Сначала отсортируйте дек (пункт 10).");
-                    break;
+                    continue;
                 }
 
                 Item item = {0};
-                printf("Введите ключ: ");
-                int result = read_line(item.key, sizeof item.key);
+                int result = read_key(item.key, "Введите ключ: ");
                 if (result == 0) return 0;
-                if (result == -1) {
-                    printf("Ключ должен быть не длиннее %d байт.\n", KEY_SIZE - 1);
-                    break;
-                }
+                if (result == -1) continue;
                 if (item.key[0] == '\0') {
                     puts("Введите непустой ключ.");
-                    break;
+                    continue;
                 }
 
                 printf("Значение (1 — Новая, 2 — В работе, 3 — Готова): ");
-                int value = read_choice(3);
-                if (value == -2) return 0;
-                if (value < 1) {
+                item.status = read_choice(3);
+                if (item.status == -2) return 0;
+                if (item.status < 1) {
                     puts("Выберите число от 1 до 3.");
-                    break;
+                    continue;
                 }
-                item.value = (Status)value;
 
+                push(&copy, command == 2 ? FRONT : BACK, item);
                 if (command == 11) {
-                    insert_sorted(&working, item);
-                } else {
-                    push(&working, command == 2 ? FRONT : BACK, item);
+                    sort_deque(&copy);
                 }
-                changed = 1;
                 puts("Элемент добавлен.");
                 break;
             }
@@ -227,79 +218,60 @@ int main(void) {
             case 4:
             case 5: {
                 Item item;
-                if (!pop(&working, command == 4 ? FRONT : BACK, &item)) {
+                if (!pop(&copy, command == 4 ? FRONT : BACK, &item)) {
                     puts("Дек пуст.");
-                    break;
+                    continue;
                 }
                 printf("Удалён элемент ");
                 print_item(&item);
-                changed = 1;
                 break;
             }
 
             case 6:
-                if (working.count == 0) puts("Дек пуст.");
+                if (copy.count == 0) puts("Дек пуст.");
                 else puts("В деке есть элементы.");
-                break;
+                continue;
 
             case 7:
-                printf("Количество элементов — %d\n", working.count);
-                break;
+                printf("Количество элементов — %d\n", copy.count);
+                continue;
 
             case 8:
-                // показываем все ячейки массива, даже свободные
-                for (int i = 0; i < SIZE; ++i) {
-                    printf("[%d] ", i);
-                    if (i < working.count) print_item(&working.items[i]);
-                    else puts("свободно");
-                }
-                break;
-
             case 9:
+                print_deque(&copy, command == 8);
+                continue;
+
             case 10:
-                if (command == 10) {
-                    Item ordered[SIZE];
-                    int count = working.count;
-                    for (int i = 0; i < count; ++i) {
-                        ordered[i] = working.items[i];
-                    }
-                    sort_items(ordered, count);
-                    replace_items(&working, ordered, count);
-                    changed = 1;
-                    puts("Элементы упорядочены по ключу.");
-                }
-                if (working.count == 0) puts("Дек пуст.");
-                for (int i = 0; i < working.count; ++i) {
-                    print_item(&working.items[i]);
-                }
+                sort_deque(&copy);
+                puts("Элементы упорядочены по ключу.");
+                print_deque(&copy, 0);
                 break;
 
             case 12: {
                 char key[KEY_SIZE];
-                printf("Введите ключ для поиска: ");
-                int result = read_line(key, sizeof key);
+                int result = read_key(key, "Введите ключ для поиска: ");
                 if (result == 0) return 0;
-                if (result == -1) {
-                    printf("Ключ должен быть не длиннее %d байт.\n", KEY_SIZE - 1);
-                    break;
-                }
+                if (result == -1) continue;
 
                 // ищем с начала дека до первого совпадения
                 int i = 0;
-                while (i < working.count && strcmp(working.items[i].key, key) != 0) {
+                while (i < copy.count && strcmp(copy.items[i].key, key) != 0) {
                     ++i;
                 }
-                if (i == working.count) puts("Ключ не найден.");
-                else printf("Найдено значение — %s\n", status_name(working.items[i].value));
-                break;
+                if (i == copy.count) puts("Ключ не найден.");
+                else printf("Найдено значение — %s\n", status_names[copy.items[i].status]);
+                continue;
             }
 
             default:
                 puts("В меню нет такого пункта.");
+                continue;
         }
 
-        if (changed) {
-            replace_items(&deque, working.items, working.count);
+        // Сохраняем изменения, используя только операции с концами дека.
+        clear_deque(&deque);
+        for (int i = 0; i < copy.count; ++i) {
+            push(&deque, BACK, copy.items[i]);
         }
     }
 
