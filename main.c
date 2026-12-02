@@ -9,6 +9,7 @@
 #define SIZE 10      // сколько элементов помещается в дек
 #define KEY_SIZE 128 // размер ключа вместе с нулевым символом
 
+// статусы начинаются с 1, поэтому нулевую ячейку оставляем пустой
 static const char *status_names[] = {"", "Новая", "В работе", "Готова"};
 
 typedef struct {
@@ -18,7 +19,7 @@ typedef struct {
 
 typedef struct {
     Item items[SIZE];
-    int count;
+    int count; // сколько ячеек занято с начала массива
 } Deque;
 
 typedef enum { FRONT, BACK } End;
@@ -27,6 +28,7 @@ static void push(Deque *deque, End end, Item item) {
     if (deque->count == SIZE) return;
 
     int position = end == FRONT ? 0 : deque->count;
+    // при добавлении в начало идём справа налево, чтобы не затереть элементы
     for (int i = deque->count; i > position; --i) {
         deque->items[i] = deque->items[i - 1];
     }
@@ -39,6 +41,7 @@ static int pop(Deque *deque, End end, Item *item) {
 
     int position = end == FRONT ? 0 : deque->count - 1;
     if (item != NULL) *item = deque->items[position];
+    // при удалении из начала сдвигаем оставшиеся элементы влево
     for (int i = position; i < deque->count - 1; ++i) {
         deque->items[i] = deque->items[i + 1];
     }
@@ -48,7 +51,7 @@ static int pop(Deque *deque, End end, Item *item) {
 
 static void clear_deque(Deque *deque) {
     while (deque->count > 0) {
-        pop(deque, BACK, NULL);
+        pop(deque, BACK, NULL); // удалённый элемент здесь не нужен
     }
 }
 
@@ -59,6 +62,7 @@ static void print_item(const Item *item) {
 static void print_deque(const Deque *deque, int show_array) {
     if (!show_array && deque->count == 0) puts("Дек пуст.");
 
+    // для пункта 8 показываем все ячейки, даже свободные
     int length = show_array ? SIZE : deque->count;
     for (int i = 0; i < length; ++i) {
         if (show_array) printf("[%d] ", i);
@@ -67,7 +71,7 @@ static void print_deque(const Deque *deque, int show_array) {
     }
 }
 
-// 1 - строка прочитана, 0 - конец ввода, -1 - строка слишком длинная.
+// 1 - строка прочитана, 0 - конец ввода, -1 - строка слишком длинная
 int read_line(char text[], int size) {
     fflush(stdout);
     if (fgets(text, size, stdin) == NULL) return 0;
@@ -104,13 +108,14 @@ int read_choice(int max) {
     if (result == -1) return -1;
 
     char *end;
-    long number = strtol(text, &end, 10);
+    long number = strtol(text, &end, 10); // через end узнаём, где закончилось число
     if (end == text || *end != '\0' || number < 0 || number > max) {
         return -1;
     }
     return (int)number;
 }
 
+// достаточно одной пары соседей в обратном порядке, чтобы нарушить сортировку
 static int is_sorted(const Deque *deque) {
     for (int i = 1; i < deque->count; ++i) {
         if (strcmp(deque->items[i - 1].key, deque->items[i].key) > 0) return 0;
@@ -121,6 +126,7 @@ static int is_sorted(const Deque *deque) {
 static void sort_deque(Deque *deque) {
     Item items[SIZE];
     int count = deque->count;
+    // заполняем массив с конца, чтобы сохранить порядок элементов
     for (int i = count - 1; i >= 0; --i) {
         pop(deque, BACK, &items[i]);
     }
@@ -136,6 +142,7 @@ static void sort_deque(Deque *deque) {
         }
     }
 
+    // возвращаем отсортированные элементы в дек
     for (int i = 0; i < count; ++i) {
         push(deque, BACK, items[i]);
     }
@@ -169,7 +176,7 @@ int main(void) {
         int command = read_choice(12);
         if (command == 0 || command == -2) break;
 
-        // Сначала выполняем команду на копии дека.
+        // сначала работаем с копией дека
         Deque copy = deque;
 
         switch (command) {
@@ -209,6 +216,7 @@ int main(void) {
 
                 push(&copy, command == 2 ? FRONT : BACK, item);
                 if (command == 11) {
+                    // сортируем, чтобы новая запись встала на своё место
                     sort_deque(&copy);
                 }
                 puts("Элемент добавлен.");
@@ -268,7 +276,7 @@ int main(void) {
                 continue;
         }
 
-        // Сохраняем изменения, используя только операции с концами дека.
+        // очищаем основной дек через pop и заполняем из копии через push
         clear_deque(&deque);
         for (int i = 0; i < copy.count; ++i) {
             push(&deque, BACK, copy.items[i]);
